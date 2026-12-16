@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo 3 &middot; relay origin</title>
+<link rel="stylesheet" href="common.css">
+</head>
+<body>
+<a class="backlink" href="index.html">&larr; all demos</a>
+<h1>3 &middot; Adversary-in-the-middle <span style="color:var(--attack);font-weight:400">&mdash; the relay origin</span></h1>
+<p class="sub">Same-looking page, different origin: <code class="k" id="originline"></code>. A real AiTM kit is a proxy in front of the genuine site. Here we only show the <em>effect</em> &mdash; what a code lets through, and what a passkey refuses.</p>
+
+<div class="banner" id="warn" style="border-left-color:var(--attack);display:none"></div>
+
+<div class="grid">
+  <div class="card attack">
+    <span class="tag attack">Relayed code login</span>
+    <h2>Victim enters password + code</h2>
+    <p class="sub" style="font-size:.85rem">The victim believes this is the real site and types the real code. The relay passes it to the genuine login and keeps the session it gets back.</p>
+    <button class="danger" id="codelogin">Submit (relayed)</button>
+    <div class="out" id="oc">—</div>
+  </div>
+
+  <div class="card control">
+    <span class="tag control">Passkey on the wrong origin</span>
+    <h2>Victim tries their passkey</h2>
+    <p class="sub" style="font-size:.85rem">The passkey was registered for the real origin. The browser is asked to use it here, on the relay origin.</p>
+    <button id="pklogin">Sign in with passkey</button>
+    <div class="out" id="op">—</div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:20px">
+  <span class="tag control">The key moment</span>
+  <p class="sub" style="margin:0">A code is just a string, so the relay forwards it and the session is captured. A passkey is bound by the browser to the origin it was created on. Asked to sign for a different origin, the browser refuses before anything is sent &mdash; there is nothing for the relay to capture. Back to the <a href="demo3-real.html">real app</a>.</p>
+</div>
+
+<script>
+document.getElementById('originline').textContent = location.origin;
+function toB64url(buf){ return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); }
+
+if (location.hostname.includes('localhost')) {
+  const w = document.getElementById('warn'); w.style.display='block';
+  w.innerHTML = 'Open this page as the relay origin at <b>http://127.0.0.1</b> (you are on ' + location.origin + '). The whole point is a different origin from the real app.';
+}
+
+document.getElementById('codelogin').onclick = async () => {
+  // The relay forwards whatever the victim typed to the genuine login endpoint.
+  const r = await fetch('/api/d3/login', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ user:'alice', pass:'correct-horse', code:'246810' }) });
+  const j = await r.json();
+  document.getElementById('oc').innerHTML = r.ok
+    ? '<span class="bad">Session captured by the relay.</span>\nThe victim is signed in to the real site; the attacker holds:\nsession = ' + j.token
+    : '<span class="bad">' + j.error + '</span>';
+};
+
+document.getElementById('pklogin').onclick = async () => {
+  try {
+    await navigator.credentials.get({ publicKey: {
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      rpId: 'localhost',               // the real site's id, relayed by the kit
+      allowCredentials: [],
+      userVerification: 'discouraged',
+      timeout: 60000,
+    }});
+    document.getElementById('op').innerHTML = '<span class="bad">(unexpected) the browser allowed it</span>';
+  } catch (e) {
+    document.getElementById('op').innerHTML = '<span class="ok">Browser refused.</span>\n' + e.name + ': ' + e.message +
+      '\n\nThe passkey is bound to localhost; this origin is ' + location.hostname + '. Nothing to relay.';
+  }
+};
+</script>
+</body>
+</html>

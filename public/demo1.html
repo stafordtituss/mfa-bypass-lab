@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo 1 &middot; session token theft</title>
+<link rel="stylesheet" href="common.css">
+</head>
+<body>
+<a class="backlink" href="index.html">&larr; all demos</a>
+<h1>1 &middot; Session token theft</h1>
+<p class="sub">After MFA, the app hands your browser a session token. From then on, that token <em>is</em> you. Copy it elsewhere and you are signed in &mdash; MFA never fires, because it already happened.</p>
+
+<div class="toggle" id="tgl">
+  <input type="checkbox" id="bind">
+  <label for="bind" style="margin:0">Control: bind the session to its device</label>
+  <span class="pill" id="pill">off</span>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <h2>1. Victim signs in (browser A)</h2>
+    <p class="sub" style="font-size:.85rem">user <code class="k">alice</code> &middot; pass <code class="k">correct-horse</code> &middot; code <code class="k">246810</code></p>
+    <button class="primary" id="login">Sign in with MFA</button>
+    <div class="out" id="o1">Not signed in.</div>
+  </div>
+
+  <div class="card attack">
+    <span class="tag attack">Attacker (browser B)</span>
+    <h2>2. Replay the stolen token</h2>
+    <p class="sub" style="font-size:.85rem">The attacker has only the token &mdash; a different machine, no password, no code.</p>
+    <button class="danger" id="replay" disabled>Open resource with stolen token</button>
+    <div class="out" id="o2">Waiting for a token to steal.</div>
+  </div>
+</div>
+
+<div class="card control" style="margin-top:20px">
+  <span class="tag control">What the control does</span>
+  <p class="sub" style="margin:0">With binding on, the token is pinned to the device that earned it. The attacker's replay presents a different device id, so the server returns <code class="k">device_mismatch</code>. Real-world equivalents: device-bound session credentials / token binding, plus conditional access that requires a managed, compliant device.</p>
+</div>
+
+<script>
+let victimToken = null;
+const victimDevice = 'deviceA-' + Math.random().toString(36).slice(2, 8);
+const attackerDevice = 'deviceB-' + Math.random().toString(36).slice(2, 8);
+const bind = document.getElementById('bind');
+const pill = document.getElementById('pill');
+bind.onchange = () => {
+  document.getElementById('tgl').classList.toggle('on', bind.checked);
+  pill.textContent = bind.checked ? 'on' : 'off';
+};
+document.getElementById('login').onclick = async () => {
+  const r = await fetch('/api/d1/login', { method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ user:'alice', pass:'correct-horse', code:'246810', bindDevice: bind.checked, deviceId: victimDevice }) });
+  const j = await r.json();
+  if (!r.ok) { document.getElementById('o1').innerHTML = '<span class="bad">'+j.error+'</span>'; return; }
+  victimToken = j.token;
+  document.getElementById('o1').innerHTML = '<span class="ok">Signed in.</span>\nsession token = ' + j.token + (j.bound ? '\n(bound to this device)' : '');
+  const rep = document.getElementById('replay');
+  rep.disabled = false;
+  document.getElementById('o2').textContent = 'Token stolen (copied). Device id on this machine: ' + attackerDevice;
+};
+document.getElementById('replay').onclick = async () => {
+  const r = await fetch('/api/d1/resource', { method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ token: victimToken, deviceId: attackerDevice }) });
+  const j = await r.json();
+  const o = document.getElementById('o2');
+  if (r.ok) o.innerHTML = '<span class="bad">Signed in as ' + j.user + ' with a stolen token.</span>\nread: ' + j.secret;
+  else if (j.error === 'device_mismatch') o.innerHTML = '<span class="ok">Refused: device_mismatch.</span>\nThe token is bound to the victim\'s device; the replay came from another one.';
+  else o.innerHTML = '<span class="bad">' + j.error + '</span>';
+};
+</script>
+</body>
+</html>

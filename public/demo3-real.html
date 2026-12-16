@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo 3 &middot; the real app</title>
+<link rel="stylesheet" href="common.css">
+</head>
+<body>
+<a class="backlink" href="index.html">&larr; all demos</a>
+<h1>3 &middot; Adversary-in-the-middle <span style="color:var(--muted);font-weight:400">&mdash; the real app</span></h1>
+<p class="sub">This is the genuine sign-in, at <code class="k" id="originline"></code>. First register a passkey here. Then open the relay page and watch the difference between a code and a passkey.</p>
+
+<div class="banner" id="warn" style="border-left-color:var(--attack);display:none"></div>
+
+<div class="grid">
+  <div class="card">
+    <h2>Sign in with a code</h2>
+    <p class="sub" style="font-size:.85rem">user <code class="k">alice</code> &middot; pass <code class="k">correct-horse</code> &middot; code <code class="k">246810</code></p>
+    <button class="primary" id="codelogin">Sign in with password + code</button>
+    <div class="out" id="oc">—</div>
+  </div>
+  <div class="card control">
+    <span class="tag control">Passkey</span>
+    <h2>Register and sign in with a passkey</h2>
+    <button id="reg">Register a passkey</button>
+    <button class="primary" id="pklogin">Sign in with passkey</button>
+    <div class="out" id="op">No passkey registered yet.</div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:20px">
+  <h2>Next</h2>
+  <p class="sub" style="margin:0">Open the relay origin: <a id="relaylink" href="#">http://127.0.0.1:__PORT__/demo3-phish.html</a>. It looks like this page but lives on a different origin.</p>
+</div>
+
+<script>
+document.getElementById('originline').textContent = location.origin;
+const RPID = location.hostname; // "localhost"
+function toB64url(buf){ return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); }
+function fromB64url(s){ s=s.replace(/-/g,'+').replace(/_/g,'/'); const b=atob(s); return Uint8Array.from(b,c=>c.charCodeAt(0)); }
+
+if (!location.hostname.includes('localhost')) {
+  const w = document.getElementById('warn'); w.style.display='block';
+  w.textContent = 'Open this page as the real app at http://localhost (you are on ' + location.origin + ').';
+}
+
+const port = location.port || '7070';
+const rl = document.getElementById('relaylink');
+rl.textContent = 'http://127.0.0.1:' + port + '/demo3-phish.html';
+rl.href = rl.textContent;
+
+document.getElementById('codelogin').onclick = async () => {
+  const r = await fetch('/api/d3/login', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ user:'alice', pass:'correct-horse', code:'246810' }) });
+  const j = await r.json();
+  document.getElementById('oc').innerHTML = r.ok
+    ? '<span class="ok">Signed in at ' + j.where + '.</span>\nsession = ' + j.token
+    : '<span class="bad">' + j.error + '</span>';
+};
+
+document.getElementById('reg').onclick = async () => {
+  try {
+    const cred = await navigator.credentials.create({ publicKey: {
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      rp: { id: RPID, name: 'demo-lab' },
+      user: { id: new TextEncoder().encode('alice'), name: 'alice', displayName: 'alice' },
+      pubKeyCredParams: [{ type:'public-key', alg:-7 }, { type:'public-key', alg:-257 }],
+      authenticatorSelection: { userVerification: 'discouraged' },
+      timeout: 60000,
+    }});
+    const credId = toB64url(cred.rawId);
+    localStorage.setItem('demo3credId', credId);
+    await fetch('/api/d3/passkey/register', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ credId }) });
+    document.getElementById('op').innerHTML = '<span class="ok">Passkey registered for ' + RPID + '.</span>\ncredential id = ' + credId.slice(0,24) + '…';
+  } catch (e) {
+    document.getElementById('op').innerHTML = '<span class="bad">' + e.name + ': ' + e.message + '</span>';
+  }
+};
+
+document.getElementById('pklogin').onclick = async () => {
+  const credId = localStorage.getItem('demo3credId');
+  if (!credId) { document.getElementById('op').innerHTML = '<span class="bad">Register a passkey first.</span>'; return; }
+  try {
+    const assertion = await navigator.credentials.get({ publicKey: {
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      rpId: RPID,
+      allowCredentials: [{ id: fromB64url(credId), type: 'public-key' }],
+      userVerification: 'discouraged',
+      timeout: 60000,
+    }});
+    const clientDataJSON = toB64url(assertion.response.clientDataJSON);
+    const r = await fetch('/api/d3/passkey/verify', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ credId: toB64url(assertion.rawId), clientDataJSON }) });
+    const j = await r.json();
+    document.getElementById('op').innerHTML = r.ok
+      ? '<span class="ok">Signed in with passkey at ' + j.clientOrigin + '.</span>'
+      : '<span class="bad">' + j.error + '</span>';
+  } catch (e) {
+    document.getElementById('op').innerHTML = '<span class="bad">' + e.name + ': ' + e.message + '</span>';
+  }
+};
+</script>
+</body>
+</html>

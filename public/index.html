@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MFA bypass lab</title>
+<link rel="stylesheet" href="common.css">
+</head>
+<body>
+<h1>How attackers bypass MFA today</h1>
+<p class="sub">A local teaching lab. Each demo shows the effect of one technique, then a toggle for the control that stops it. Toy data only &mdash; nothing here talks to a real service.</p>
+
+<div class="banner">
+  The one idea: MFA protects a single moment, the login. Each technique below attacks something that happens <em>after</em> it &mdash; the session, the prompt, the proxy, or the permission.
+</div>
+
+<div class="grid">
+  <a class="card" href="demo1.html" style="text-decoration:none;color:inherit">
+    <span class="tag attack">Demo 1</span>
+    <h2>Session token theft &rarr; device-bound sessions</h2>
+    <p class="sub" style="margin:0">A session token is replayed in a second browser with no prompt. Then bind the session to its device, and the replay is refused.</p>
+  </a>
+  <a class="card" href="demo2.html" style="text-decoration:none;color:inherit">
+    <span class="tag attack">Demo 2</span>
+    <h2>Push bombing &rarr; number matching</h2>
+    <p class="sub" style="margin:0">A flood of approval prompts until one is tapped. Then number matching makes a blind tap useless.</p>
+  </a>
+  <a class="card" href="demo3-real.html" style="text-decoration:none;color:inherit">
+    <span class="tag attack">Demo 3 &middot; key moment</span>
+    <h2>AiTM relay &rarr; passkey origin binding</h2>
+    <p class="sub" style="margin:0">A login relayed from a look-alike origin captures a code-based session. A passkey refuses, because the browser binds it to the real origin.</p>
+  </a>
+  <a class="card" href="demo4.html" style="text-decoration:none;color:inherit">
+    <span class="tag attack">Demo 4</span>
+    <h2>OAuth consent abuse &rarr; admin consent + revocation</h2>
+    <p class="sub" style="margin:0">An app keeps reading mail after a password reset. Then admin-consent-only blocks it, and revocation cuts it off.</p>
+  </a>
+</div>
+
+<div class="card" style="margin-top:22px">
+  <span class="tag control">Closing panel (optional)</span>
+  <h2>One pattern behind all four</h2>
+  <p class="sub" style="margin:0">MFA proves <em>who</em> logged in. It does not prove that the action that followed was authorized. For anything consequential &mdash; a payment, a data export, an admin change &mdash; keep evidence that ties the action itself to a specific approval, recorded by the system that executed it.</p>
+</div>
+</body>
+</html>

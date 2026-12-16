@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo 2 &middot; push bombing</title>
+<link rel="stylesheet" href="common.css">
+</head>
+<body>
+<a class="backlink" href="index.html">&larr; all demos</a>
+<h1>2 &middot; MFA fatigue / push bombing</h1>
+<p class="sub">The attacker already has the password. They log in over and over, so the phone fills with approval prompts. Sooner or later someone taps Approve to make it stop.</p>
+
+<div class="toggle" id="tgl">
+  <input type="checkbox" id="nm">
+  <label for="nm" style="margin:0">Control: number matching</label>
+  <span class="pill" id="pill">off</span>
+</div>
+
+<div class="grid">
+  <div class="card attack">
+    <span class="tag attack">Attacker</span>
+    <h2>Flood login attempts</h2>
+    <button class="danger" id="flood">Send 5 push prompts</button>
+    <button id="one">Send one</button>
+    <button id="reset">Clear</button>
+    <div class="out" id="oa">No attempts yet.</div>
+    <div id="loginnum" class="out" style="display:none"></div>
+  </div>
+
+  <div class="card">
+    <span class="tag control">Victim's phone</span>
+    <h2>Approval prompts</h2>
+    <div class="phone" id="phone"><span class="sub" style="font-size:.85rem">Quiet.</span></div>
+  </div>
+</div>
+
+<div class="card control" style="margin-top:20px">
+  <span class="tag control">What the control does</span>
+  <p class="sub" style="margin:0">With number matching on, each prompt shows a 2-digit number that only appears on the attacker's login screen. A blind tap no longer approves &mdash; the victim must type a number they were never shown. Pair it with burst rate-limiting (the counter above flags a flood) and a "this wasn't me" report that locks the sign-in.</p>
+</div>
+
+<script>
+const nm = document.getElementById('nm');
+const pill = document.getElementById('pill');
+nm.onchange = () => { document.getElementById('tgl').classList.toggle('on', nm.checked); pill.textContent = nm.checked ? 'on' : 'off'; };
+
+async function push() {
+  const r = await fetch('/api/d2/push', { method:'POST', headers:{'Content-Type':'application/json'}, body:'{}' });
+  const j = await r.json();
+  document.getElementById('oa').innerHTML = 'Login attempts raising prompts.' + (j.burst >= 5 ? '\n<span class="bad">Burst alert: ' + j.burst + ' prompts in 60s.</span>' : '');
+  if (nm.checked) {
+    const ln = document.getElementById('loginnum');
+    ln.style.display = 'block';
+    ln.innerHTML = 'Attacker\'s login screen shows the number to enter: <span class="n" style="color:var(--attack);font-weight:800;font-size:1.3rem">' + j.num + '</span>';
+  }
+  render();
+}
+document.getElementById('one').onclick = push;
+document.getElementById('flood').onclick = async () => { for (let i=0;i<5;i++) await push(); };
+document.getElementById('reset').onclick = async () => {
+  await fetch('/api/d2/reset', { method:'POST' });
+  document.getElementById('loginnum').style.display = 'none';
+  document.getElementById('oa').textContent = 'Cleared.';
+  render();
+};
+
+async function render() {
+  const r = await fetch('/api/d2/prompts');
+  const { pushes } = await r.json();
+  const phone = document.getElementById('phone');
+  const open = pushes.filter(p => p.approved === null);
+  if (!open.length) { phone.innerHTML = '<span class="sub" style="font-size:.85rem">Quiet.</span>'; return; }
+  phone.innerHTML = '';
+  open.forEach(p => {
+    const el = document.createElement('div');
+    el.className = 'push';
+    el.innerHTML = '<span>Approve sign-in?</span>' +
+      (nm.checked ? '<label style="margin:0">enter number</label><input style="width:70px" id="t'+p.id+'">' : '') +
+      '<button class="primary" data-ap="'+p.id+'">Approve</button>' +
+      '<button data-dn="'+p.id+'">Deny</button>';
+    phone.appendChild(el);
+  });
+  phone.querySelectorAll('[data-ap]').forEach(b => b.onclick = () => respond(b.dataset.ap, 'approve'));
+  phone.querySelectorAll('[data-dn]').forEach(b => b.onclick = () => respond(b.dataset.dn, 'deny'));
+}
+
+async function respond(id, action) {
+  const typed = nm.checked ? (document.getElementById('t'+id)||{}).value : undefined;
+  const r = await fetch('/api/d2/respond', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ id, action, numberMatching: nm.checked, typed }) });
+  const j = await r.json();
+  if (action === 'deny') { document.getElementById('oa').innerHTML = '<span class="ok">Denied.</span>'; }
+  else if (j.signedIn) { document.getElementById('oa').innerHTML = '<span class="bad">Approved &mdash; attacker is now signed in.</span>'; }
+  else if (j.reason === 'number_mismatch') { document.getElementById('oa').innerHTML = '<span class="ok">Wrong number &mdash; approval rejected.</span> A blind tap can\'t work; the number lives on the attacker\'s screen.'; return; }
+  render();
+}
+render();
+</script>
+</body>
+</html>
