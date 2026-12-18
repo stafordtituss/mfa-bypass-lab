@@ -37,6 +37,7 @@ Toy login everywhere: user `alice`, password `correct-horse`, code `246810`.
 | 2 | A flood of push prompts until one is tapped Approve | Number matching → a blind tap can't work, plus a burst alert |
 | 3 | A login relayed from a look-alike **origin** captures a code-based session | A passkey → the browser refuses it on the wrong origin |
 | 4 | An app keeps reading mail after a password reset | Admin-consent-only, then revoke the grant |
+| 5 (closing) | With every control on, a hijacked session's action is indistinguishable from the real one | Action-level authorization evidence bound to each action |
 
 ### Demo 3 needs two origins (this is the key moment)
 

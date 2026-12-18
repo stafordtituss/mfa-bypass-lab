@@ -136,7 +136,28 @@ revoke it. And high-risk permissions should need an admin, not any user."
 
 ---
 
-## 11:45 — Close (camera, ~1 min)
+## 11:30 — Closing demo: the authorization gap (~1 min, optional but recommended)
+
+**SAY:** "One more thing, and it's the pattern behind all four. Imagine every
+control I just showed is on — passkey, device-bound session, number matching,
+locked-down consent. The login is as protected as it gets. Watch what still
+isn't answered."
+
+**DO** (demo5.html, control off):
+- Click **Execute** on alice's side, then **Execute with the hijacked session** on the attacker's.
+- Point at the log. "Both ran. Both records say the same thing: authenticated session. Nothing here tells alice's $5,000 transfer from the attacker's $9,000 one. Authentication proved *who* logged in — it never proved *this action* was intended."
+
+**DO** (control on):
+- Toggle **require action-level authorization evidence** → **Approve this action & execute** on alice's side, then the attacker's button.
+- "Now each consequential action carries a fresh approval bound to that action — the amount, the recipient — recorded by the system that ran it. The attacker still holds the session, but the replay can't produce approval for a *new* action. It's rejected."
+
+**SAY:** "That's the direction I think this has to go, especially as more actions
+get taken by AI agents on someone's behalf — because an agent is always logged
+in. Keep evidence that ties the action to a specific approval, not just a login."
+
+---
+
+## 12:30 — Close (camera, ~45 s)
 
 > "So, four techniques, one pattern. MFA verified *who* logged in, at *one*
 > moment. Each attack used what came after — the session, the prompt, the proxy,

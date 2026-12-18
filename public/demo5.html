@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Closing &middot; the authorization gap</title>
+<link rel="stylesheet" href="common.css">
+</head>
+<body>
+<a class="backlink" href="index.html">&larr; all demos</a>
+<h1>The gap none of the four controls close</h1>
+<p class="sub">Suppose every control from the first four demos is on &mdash; a passkey, a device-bound session, number matching, locked-down consent. The login is as protected as it gets. The question this demo asks: once that session exists, can you tell a legitimate action from a hijacked one?</p>
+
+<div class="banner" style="border-left-color:var(--control)">
+  <b>All controls green:</b> passkey &middot; device-bound session &middot; number matching &middot; admin-consent. alice is fully, phishing-resistantly authenticated.
+</div>
+
+<div id="steps"></div>
+
+<div class="toggle" id="tgl">
+  <input type="checkbox" id="evic">
+  <label for="evic" style="margin:0">Control: require action-level authorization evidence</label>
+  <span class="pill" id="pill">off</span>
+</div>
+
+<div class="sides">
+  <div class="side victim">
+    <div class="side-head"><span class="dot"></span> alice &middot; legitimate</div>
+    <p class="sub" style="font-size:.82rem;margin:0 0 10px">Her real, fully-authenticated session.</p>
+    <div class="chip" style="margin-bottom:10px"><span class="chip-k">action</span><span class="chip-v">transfer $5,000 → acct 4455</span></div><br>
+    <button class="primary" id="legit">Execute</button>
+  </div>
+  <div class="side attacker">
+    <div class="side-head"><span class="dot"></span> attacker &middot; same session, hijacked</div>
+    <p class="sub" style="font-size:.82rem;margin:0 0 10px">Holds alice&rsquo;s live session (from demo 1 or 3). The session is valid.</p>
+    <div class="chip danger" style="margin-bottom:10px"><span class="chip-k">action</span><span class="chip-v">transfer $9,000 → acct 8899</span></div><br>
+    <button class="danger" id="eviltx">Execute with the hijacked session</button>
+  </div>
+</div>
+
+<div class="card" style="margin-top:20px">
+  <h2 style="margin-bottom:10px">What the system recorded</h2>
+  <div id="audit" class="out">No actions yet.</div>
+  <button id="reset" style="margin-top:12px">Clear log</button>
+</div>
+
+<div class="caption info" id="cap"><span class="caption-icon">→</span><span>Run alice&rsquo;s action, then the hijacked one, and compare what the system recorded.</span></div>
+
+<div class="card control" style="margin-top:20px">
+  <span class="tag control">The point</span>
+  <p class="sub" style="margin:0">Authentication proves <em>who</em> logged in, at one moment. It doesn&rsquo;t prove that a later action reflects that person&rsquo;s intent. With evidence off, both actions ride the same valid session and the records are indistinguishable. With it on, each consequential action carries a fresh approval bound to that action &mdash; amount and recipient &mdash; recorded by the system that executed it. A replayed session can&rsquo;t manufacture approval for a <em>new</em> action. As more actions are taken by agents on someone&rsquo;s behalf &mdash; always &ldquo;logged in&rdquo; &mdash; this is the gap that widens.</p>
+</div>
+
+<script src="lab.js"></script>
+<script>
+const steps = makeSteps(document.getElementById('steps'), ['Fully authenticated','Legit action','Hijacked session acts','Records compared','Control check']);
+const cap = document.getElementById('cap');
+const evic = document.getElementById('evic'), pill = document.getElementById('pill');
+let aliceNonce = null; // the approval the attacker would try to replay
+
+evic.onchange = async () => {
+  document.getElementById('tgl').classList.toggle('on', evic.checked);
+  pill.textContent = evic.checked ? 'on' : 'off';
+  document.getElementById('legit').textContent = evic.checked ? 'Approve this action & execute' : 'Execute';
+  document.getElementById('eviltx').textContent = evic.checked ? 'Execute with hijacked session (+ replay approval)' : 'Execute with the hijacked session';
+  await clearLog();
+};
+
+async function clearLog() {
+  await fetch('/api/d5/reset', { method:'POST' });
+  aliceNonce = null; steps.reset(); steps.done(0);
+  render();
+  setCaption(cap, 'Run alice&rsquo;s action, then the hijacked one, and compare what the system recorded.', 'info');
+}
+document.getElementById('reset').onclick = clearLog;
+
+document.getElementById('legit').onclick = async () => {
+  steps.done(0); steps.active(1);
+  let nonce = null;
+  if (evic.checked) {
+    const a = await fetch('/api/d5/approve', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ amount:5000, to:'4455' }) });
+    nonce = (await a.json()).nonce; aliceNonce = nonce;
+  }
+  await fetch('/api/d5/execute', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ actor:'alice', amount:5000, to:'4455', requireEvidence: evic.checked, nonce }) });
+  steps.done(1);
+  setCaption(cap, 'alice&rsquo;s transfer executed' + (evic.checked ? ', carrying an approval bound to $5,000 → 4455.' : '.'), evic.checked ? 'ok' : 'info');
+  render();
+};
+
+document.getElementById('eviltx').onclick = async () => {
+  steps.active(2);
+  // The attacker holds the session. If evidence is required, the best they can
+  // do is replay alice's approval — which is bound to her action, not theirs.
+  const r = await fetch('/api/d5/execute', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ actor:'attacker', amount:9000, to:'8899', requireEvidence: evic.checked, nonce: aliceNonce }) });
+  const j = await r.json();
+  steps.done(2); steps.done(3);
+  if (j.result === 'EXECUTED') {
+    steps.fail(4, 'Indistinguishable');
+    setCaption(cap, 'The hijacked transfer executed too &mdash; and the records are <b>identical</b>: both say &ldquo;authenticated session&rdquo;. Nothing tells alice&rsquo;s action from the attacker&rsquo;s.', 'bad');
+  } else {
+    steps.done(4, 'Hijack rejected');
+    setCaption(cap, 'The hijacked transfer was <b>rejected</b>: ' + j.reason + '. The attacker still holds the session &mdash; but the action now needs approval bound to <em>that</em> action, which a replay can&rsquo;t forge.', 'ok');
+  }
+  render();
+};
+
+async function render() {
+  const r = await fetch('/api/d5/audit');
+  const { audit } = await r.json();
+  const el = document.getElementById('audit');
+  if (!audit.length) { el.textContent = 'No actions yet.'; return; }
+  el.innerHTML = audit.map(e => {
+    const who = e.actor === 'alice' ? 'alice ' : 'attacker';
+    const act = '$' + e.amount.toLocaleString() + ' → ' + e.to;
+    let basis, cls;
+    if (e.approved) { basis = 'approval ✓ (signed for ' + act + ')'; cls = 'ok'; }
+    else if (e.result === 'EXECUTED') { basis = 'session authenticated ✓'; cls = e.actor === 'alice' ? '' : 'bad'; }
+    else { basis = e.reason; cls = 'ok'; }
+    const tag = e.result === 'EXECUTED' ? '<span class="' + (e.actor==='alice'?'':'bad') + '">EXECUTED</span>' : '<span class="ok">REJECTED</span>';
+    return who + '  ' + act.padEnd(18) + '  ' + tag + '   <span class="' + cls + '">' + basis + '</span>';
+  }).join('\n');
+}
+
+clearLog();
+</script>
+</body>
+</html>

@@ -39,6 +39,10 @@ const state = {
   // Demo 4: consent grants held by the "third-party app".
   grants: new Map(),   // grantId -> { user, scopes, refreshToken, revoked }
   passwordVersion: 1,  // bumped on "reset password" to prove tokens survive it
+  // Demo 5: the authorization gap.
+  d5Audit: [],             // executed/rejected actions
+  d5Approvals: new Map(),  // nonce -> { amount, to }  (approval bound to one action)
+  d5Used: new Set(),       // approval nonces already spent (one-time)
 };
 
 const REAL_USER = 'alice';
@@ -213,6 +217,43 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/d4/revoke' && req.method === 'POST') {
       const grant = state.grants.get(body.grantId);
       if (grant) grant.revoked = true;
+      return send(res, 200, { ok: true });
+    }
+
+    // ===== Demo 5: the authorization gap ===================================
+    if (p === '/api/d5/approve' && req.method === 'POST') {
+      // The user approves ONE specific action. The approval is bound to that
+      // action's details (amount + recipient) and recorded by the executor.
+      // The client gets back only an opaque nonce to present at execution.
+      const nonce = newToken().slice(0, 10);
+      state.d5Approvals.set(nonce, { amount: body.amount, to: body.to });
+      return send(res, 200, { nonce, amount: body.amount, to: body.to });
+    }
+    if (p === '/api/d5/execute' && req.method === 'POST') {
+      // Execute an action "on the session". With requireEvidence off, a valid
+      // session is enough — which is why a hijacked session is indistinguishable
+      // from the real user. With it on, the action needs an approval bound to
+      // THIS action; a replayed session cannot produce one for a new action.
+      const { actor, amount, to, requireEvidence, nonce } = body;
+      let result, approved = false, reason = '';
+      if (!requireEvidence) {
+        result = 'EXECUTED';
+      } else {
+        const appr = nonce && state.d5Approvals.get(nonce);
+        if (!appr) { result = 'REJECTED'; reason = 'no approval for this action'; }
+        else if (appr.amount !== amount || appr.to !== to) { result = 'REJECTED'; reason = 'approval is bound to a different action'; }
+        else if (state.d5Used.has(nonce)) { result = 'REJECTED'; reason = 'approval already spent'; }
+        else { result = 'EXECUTED'; approved = true; state.d5Used.add(nonce); }
+      }
+      const entry = { actor, amount, to, result, approved, reason, ts: Date.now() };
+      state.d5Audit.push(entry);
+      return send(res, 200, entry);
+    }
+    if (p === '/api/d5/audit' && req.method === 'GET') {
+      return send(res, 200, { audit: state.d5Audit.slice(-10) });
+    }
+    if (p === '/api/d5/reset' && req.method === 'POST') {
+      state.d5Audit = []; state.d5Approvals.clear(); state.d5Used.clear();
       return send(res, 200, { ok: true });
     }
 
