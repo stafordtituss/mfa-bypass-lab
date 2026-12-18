@@ -9,65 +9,82 @@
 <body>
 <a class="backlink" href="index.html">&larr; all demos</a>
 <h1>3 &middot; Adversary-in-the-middle <span style="color:var(--attack);font-weight:400">&mdash; the relay origin</span></h1>
-<p class="sub">Same-looking page, different origin: <code class="k" id="originline"></code>. A real AiTM kit is a proxy in front of the genuine site. Here we only show the <em>effect</em> &mdash; what a code lets through, and what a passkey refuses.</p>
+<p class="sub">A real AiTM kit is a proxy sitting in front of the genuine site. The victim sees a real-looking page and completes a real login; the proxy passes it through and keeps the session. Here we show only the <em>effect</em>: what a code lets through, and what a passkey refuses.</p>
 
-<div class="banner" id="warn" style="border-left-color:var(--attack);display:none"></div>
+<div class="banner" style="border-left-color:var(--attack)">
+  You are on <b><span id="originline"></span></b> &mdash; the look-alike origin. The real app is on <b>http://localhost</b>. Two different origins: that is the whole point.
+</div>
 
-<div class="grid">
-  <div class="card attack">
-    <span class="tag attack">Relayed code login</span>
-    <h2>Victim enters password + code</h2>
-    <p class="sub" style="font-size:.85rem">The victim believes this is the real site and types the real code. The relay passes it to the genuine login and keeps the session it gets back.</p>
-    <button class="danger" id="codelogin">Submit (relayed)</button>
-    <div class="out" id="oc">—</div>
+<div id="steps"></div>
+
+<svg class="flow" id="flow" viewBox="0 0 560 150" role="img" aria-label="victim to relay to real site">
+  <path class="wire" d="M130 80 H220"/>
+  <path class="wire" d="M340 80 H430"/>
+  <g class="node victim"><rect x="10" y="55" width="120" height="50" rx="8"/><text x="70" y="78" text-anchor="middle">Victim</text><text x="70" y="94" text-anchor="middle" class="sub">password + code</text></g>
+  <g class="node relay"><rect x="220" y="55" width="120" height="50" rx="8"/><text x="280" y="78" text-anchor="middle">Relay</text><text x="280" y="94" text-anchor="middle" class="sub">127.0.0.1</text></g>
+  <g class="node real"><rect x="430" y="55" width="120" height="50" rx="8"/><text x="490" y="78" text-anchor="middle">Real site</text><text x="490" y="94" text-anchor="middle" class="sub">localhost</text></g>
+  <g class="packet code"><circle cx="150" cy="80" r="9" fill="#ff9ca2"/><text x="150" y="40" text-anchor="middle" class="sub" fill="#ff9ca2">code</text></g>
+  <g class="stop"><circle cx="280" cy="30" r="14" fill="#ff6b6b"/><text x="280" y="35" text-anchor="middle" fill="#230c0e" style="font-weight:800">✕</text></g>
+</svg>
+
+<div class="sides">
+  <div class="side attacker">
+    <div class="side-head"><span class="dot"></span> Relayed code login</div>
+    <p class="sub" style="font-size:.82rem;margin:0 0 10px">The victim types the real code into the look-alike. The relay forwards it to the genuine site and keeps the session it gets back.</p>
+    <button class="danger" id="codelogin">Submit code login (relayed)</button>
+    <div class="chiprail" id="loot"></div>
   </div>
-
-  <div class="card control">
-    <span class="tag control">Passkey on the wrong origin</span>
-    <h2>Victim tries their passkey</h2>
-    <p class="sub" style="font-size:.85rem">The passkey was registered for the real origin. The browser is asked to use it here, on the relay origin.</p>
+  <div class="side victim">
+    <div class="side-head"><span class="dot"></span> Passkey on the wrong origin</div>
+    <p class="sub" style="font-size:.82rem;margin:0 0 10px">The passkey was registered for the real origin. We ask the browser to use it here, on the relay origin.</p>
     <button id="pklogin">Sign in with passkey</button>
-    <div class="out" id="op">—</div>
   </div>
 </div>
+
+<div class="caption info" id="cap"><span class="caption-icon">→</span><span>Try the <b>code login</b> first, then the <b>passkey</b>, and watch the difference.</span></div>
 
 <div class="card" style="margin-top:20px">
   <span class="tag control">The key moment</span>
-  <p class="sub" style="margin:0">A code is just a string, so the relay forwards it and the session is captured. A passkey is bound by the browser to the origin it was created on. Asked to sign for a different origin, the browser refuses before anything is sent &mdash; there is nothing for the relay to capture. Back to the <a href="demo3-real.html">real app</a>.</p>
+  <p class="sub" style="margin:0">A code is just a string, so the relay forwards it and the session is captured. A passkey is bound by the browser to the origin it was created on; asked to sign for a different origin, the browser refuses before anything is sent &mdash; there is nothing for the relay to capture. Register a passkey first on the <a href="demo3-real.html">real app</a>.</p>
 </div>
 
+<script src="lab.js"></script>
 <script>
 document.getElementById('originline').textContent = location.origin;
+const flow = document.getElementById('flow');
+const steps = makeSteps(document.getElementById('steps'), ['Victim opens look-alike','Enters password + code','Relay forwards it','Session captured','Passkey: control check']);
+const cap = document.getElementById('cap');
 function toB64url(buf){ return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); }
 
 if (location.hostname.includes('localhost')) {
-  const w = document.getElementById('warn'); w.style.display='block';
-  w.innerHTML = 'Open this page as the relay origin at <b>http://127.0.0.1</b> (you are on ' + location.origin + '). The whole point is a different origin from the real app.';
+  setCaption(cap, 'Open this page as the relay at <b>http://127.0.0.1</b> &mdash; you are on ' + location.origin + '. The different origin is the whole point.', 'bad');
 }
 
 document.getElementById('codelogin').onclick = async () => {
-  // The relay forwards whatever the victim typed to the genuine login endpoint.
+  flow.classList.remove('blocked'); flow.classList.add('run-code');
+  steps.done(0); steps.done(1); steps.active(2);
   const r = await fetch('/api/d3/login', { method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({ user:'alice', pass:'correct-horse', code:'246810' }) });
   const j = await r.json();
-  document.getElementById('oc').innerHTML = r.ok
-    ? '<span class="bad">Session captured by the relay.</span>\nThe victim is signed in to the real site; the attacker holds:\nsession = ' + j.token
-    : '<span class="bad">' + j.error + '</span>';
+  if (r.ok) {
+    steps.done(2); steps.fail(3, 'Session captured');
+    dropChip(document.getElementById('loot'), 'captured session', j.token.slice(0,16) + '…', 'danger');
+    setCaption(cap, 'The relay forwarded the code to the real site and <b>captured the session</b>. The victim is signed in; so is the attacker.', 'bad');
+  } else { steps.fail(2); setCaption(cap, j.error, 'bad'); }
 };
 
 document.getElementById('pklogin').onclick = async () => {
+  steps.active(4);
   try {
     await navigator.credentials.get({ publicKey: {
       challenge: crypto.getRandomValues(new Uint8Array(32)),
-      rpId: 'localhost',               // the real site's id, relayed by the kit
-      allowCredentials: [],
-      userVerification: 'discouraged',
-      timeout: 60000,
+      rpId: 'localhost', allowCredentials: [], userVerification: 'discouraged', timeout: 60000,
     }});
-    document.getElementById('op').innerHTML = '<span class="bad">(unexpected) the browser allowed it</span>';
+    setCaption(cap, '(unexpected) the browser allowed it', 'bad');
   } catch (e) {
-    document.getElementById('op').innerHTML = '<span class="ok">Browser refused.</span>\n' + e.name + ': ' + e.message +
-      '\n\nThe passkey is bound to localhost; this origin is ' + location.hostname + '. Nothing to relay.';
+    flow.classList.remove('run-code'); flow.classList.add('blocked');
+    steps.done(4, 'Browser refused the passkey');
+    setCaption(cap, '<b>Browser refused.</b> ' + e.name + ': ' + e.message + ' &mdash; the passkey is bound to localhost, this origin is ' + location.hostname + '. Nothing reaches the relay.', 'ok');
   }
 };
 </script>

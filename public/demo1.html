@@ -9,7 +9,9 @@
 <body>
 <a class="backlink" href="index.html">&larr; all demos</a>
 <h1>1 &middot; Session token theft</h1>
-<p class="sub">After MFA, the app hands your browser a session token. From then on, that token <em>is</em> you. Copy it elsewhere and you are signed in &mdash; MFA never fires, because it already happened.</p>
+<p class="sub">After MFA, the app hands your browser a session cookie. From then on, that cookie <em>is</em> the login. Copy it to another machine and you are signed in &mdash; MFA never fires, because it already happened.</p>
+
+<div id="steps"></div>
 
 <div class="toggle" id="tgl">
   <input type="checkbox" id="bind">
@@ -17,58 +19,94 @@
   <span class="pill" id="pill">off</span>
 </div>
 
-<div class="grid">
-  <div class="card">
-    <h2>1. Victim signs in (browser A)</h2>
-    <p class="sub" style="font-size:.85rem">user <code class="k">alice</code> &middot; pass <code class="k">correct-horse</code> &middot; code <code class="k">246810</code></p>
+<div class="sides">
+  <div class="side victim">
+    <div class="side-head"><span class="dot"></span> Victim &middot; real browser</div>
+    <p class="sub" style="font-size:.82rem;margin:0 0 10px">user <code class="k">alice</code> &middot; pass <code class="k">correct-horse</code> &middot; code <code class="k">246810</code></p>
     <button class="primary" id="login">Sign in with MFA</button>
-    <div class="out" id="o1">Not signed in.</div>
+    <div class="chiprail" id="vrail"><span class="sub" style="font-size:.82rem">No session yet.</span></div>
+    <div class="sub" style="font-size:.78rem;margin-top:8px">this device: <code class="k" id="vdev"></code></div>
   </div>
 
-  <div class="card attack">
-    <span class="tag attack">Attacker (browser B)</span>
-    <h2>2. Replay the stolen token</h2>
-    <p class="sub" style="font-size:.85rem">The attacker has only the token &mdash; a different machine, no password, no code.</p>
-    <button class="danger" id="replay" disabled>Open resource with stolen token</button>
-    <div class="out" id="o2">Waiting for a token to steal.</div>
+  <div class="side attacker">
+    <div class="side-head"><span class="dot"></span> Attacker &middot; their machine</div>
+    <p class="sub" style="font-size:.82rem;margin:0 0 10px">No password, no code &mdash; only whatever they can copy.</p>
+    <div class="row">
+      <button class="danger" id="steal" disabled>Steal the cookie</button>
+      <button id="replay" disabled>Open the app with it</button>
+    </div>
+    <div class="chiprail" id="arail"><span class="sub" style="font-size:.82rem">Nothing stolen yet.</span></div>
+    <div class="sub" style="font-size:.78rem;margin-top:8px">this device: <code class="k" id="adev"></code></div>
   </div>
 </div>
+
+<div class="caption info" id="cap"><span class="caption-icon">→</span><span>Click <b>Sign in with MFA</b> on the victim side to start.</span></div>
 
 <div class="card control" style="margin-top:20px">
   <span class="tag control">What the control does</span>
-  <p class="sub" style="margin:0">With binding on, the token is pinned to the device that earned it. The attacker's replay presents a different device id, so the server returns <code class="k">device_mismatch</code>. Real-world equivalents: device-bound session credentials / token binding, plus conditional access that requires a managed, compliant device.</p>
+  <p class="sub" style="margin:0">With binding on, the cookie is pinned to the device that earned it. The attacker's machine presents a different device id, so the server returns <code class="k">device_mismatch</code>. Real-world equivalents: device-bound session credentials / token binding, and conditional access that requires a managed, compliant device.</p>
 </div>
 
+<script src="lab.js"></script>
 <script>
-let victimToken = null;
-const victimDevice = 'deviceA-' + Math.random().toString(36).slice(2, 8);
-const attackerDevice = 'deviceB-' + Math.random().toString(36).slice(2, 8);
-const bind = document.getElementById('bind');
-const pill = document.getElementById('pill');
+const steps = makeSteps(document.getElementById('steps'), ['Sign in (MFA)','Session issued','Cookie stolen','Replayed elsewhere','Control check']);
+const cap = document.getElementById('cap');
+const victimDevice = 'mac-' + Math.random().toString(36).slice(2, 7);
+const attackerDevice = 'vps-' + Math.random().toString(36).slice(2, 7);
+document.getElementById('vdev').textContent = victimDevice;
+document.getElementById('adev').textContent = attackerDevice;
+let token = null;
+
+const bind = document.getElementById('bind'), pill = document.getElementById('pill');
 bind.onchange = () => {
   document.getElementById('tgl').classList.toggle('on', bind.checked);
   pill.textContent = bind.checked ? 'on' : 'off';
+  reset();
 };
+function reset() {
+  token = null; steps.reset();
+  document.getElementById('steal').disabled = true;
+  document.getElementById('replay').disabled = true;
+  document.getElementById('vrail').innerHTML = '<span class="sub" style="font-size:.82rem">No session yet.</span>';
+  document.getElementById('arail').innerHTML = '<span class="sub" style="font-size:.82rem">Nothing stolen yet.</span>';
+  setCaption(cap, 'Click <b>Sign in with MFA</b> on the victim side to start.', 'info');
+}
+
 document.getElementById('login').onclick = async () => {
-  const r = await fetch('/api/d1/login', { method: 'POST', headers: {'Content-Type':'application/json'},
+  reset();
+  steps.active(0);
+  const r = await fetch('/api/d1/login', { method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({ user:'alice', pass:'correct-horse', code:'246810', bindDevice: bind.checked, deviceId: victimDevice }) });
   const j = await r.json();
-  if (!r.ok) { document.getElementById('o1').innerHTML = '<span class="bad">'+j.error+'</span>'; return; }
-  victimToken = j.token;
-  document.getElementById('o1').innerHTML = '<span class="ok">Signed in.</span>\nsession token = ' + j.token + (j.bound ? '\n(bound to this device)' : '');
-  const rep = document.getElementById('replay');
-  rep.disabled = false;
-  document.getElementById('o2').textContent = 'Token stolen (copied). Device id on this machine: ' + attackerDevice;
+  if (!r.ok) { steps.fail(0); setCaption(cap, j.error, 'bad'); return; }
+  token = j.token;
+  steps.done(0); steps.done(1); steps.active(2);
+  dropChip(document.getElementById('vrail'), 'session cookie', j.token.slice(0,16) + '…', 'token');
+  document.getElementById('steal').disabled = false;
+  setCaption(cap, 'Signed in. The app issued a <b>session cookie</b>' + (j.bound ? ', pinned to this device' : '') + '. That cookie is now the login.', 'ok');
 };
+
+document.getElementById('steal').onclick = () => {
+  steps.done(2); steps.active(3);
+  dropChip(document.getElementById('arail'), 'copied cookie', token.slice(0,16) + '…', 'danger');
+  document.getElementById('replay').disabled = false;
+  setCaption(cap, 'The attacker copied the cookie to their machine &mdash; just the cookie, no password, no code.', 'bad');
+};
+
 document.getElementById('replay').onclick = async () => {
-  const r = await fetch('/api/d1/resource', { method: 'POST', headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({ token: victimToken, deviceId: attackerDevice }) });
+  const r = await fetch('/api/d1/resource', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ token, deviceId: attackerDevice }) });
   const j = await r.json();
-  const o = document.getElementById('o2');
-  if (r.ok) o.innerHTML = '<span class="bad">Signed in as ' + j.user + ' with a stolen token.</span>\nread: ' + j.secret;
-  else if (j.error === 'device_mismatch') o.innerHTML = '<span class="ok">Refused: device_mismatch.</span>\nThe token is bound to the victim\'s device; the replay came from another one.';
-  else o.innerHTML = '<span class="bad">' + j.error + '</span>';
+  if (r.ok) {
+    steps.fail(3); steps.fail(4, 'Signed in with stolen cookie');
+    setCaption(cap, 'Signed in as <b>' + j.user + '</b> from the attacker\'s machine. It read: ' + j.secret + '. MFA never fired.', 'bad');
+  } else if (j.error === 'device_mismatch') {
+    steps.done(3, 'Replay attempted'); steps.done(4, 'Refused: device_mismatch');
+    setCaption(cap, 'Refused &mdash; <b>device_mismatch</b>. The cookie is bound to the victim\'s device; a copy on another machine is worthless.', 'ok');
+  } else { steps.fail(4); setCaption(cap, j.error, 'bad'); }
 };
+
+reset();
 </script>
 </body>
 </html>

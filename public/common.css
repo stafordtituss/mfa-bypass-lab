@@ -81,3 +81,85 @@ code.k { background: var(--panel2); padding: 2px 6px; border-radius: 5px; font-s
   background: var(--panel2); border: 1px solid var(--line); border-left: 3px solid var(--accent);
   border-radius: 8px; padding: 10px 14px; font-size: .9rem; color: var(--muted); margin-bottom: 18px;
 }
+
+/* ---- step strip ---------------------------------------------------------- */
+.steps-strip {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 14px 16px; margin-bottom: 20px;
+}
+.step {
+  display: inline-flex; align-items: center; gap: 8px; padding: 7px 13px; border-radius: 999px;
+  font-size: .9rem; font-weight: 600; border: 1px solid var(--line); background: var(--bg); color: var(--muted);
+  transition: all .2s;
+}
+.step b {
+  display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--panel2); color: var(--muted); font-size: .72rem;
+}
+.step.active { border-color: var(--accent); color: var(--ink); box-shadow: 0 0 0 3px rgba(106,168,255,.18); }
+.step.active b { background: var(--accent); color: #0a0d14; }
+.step.done { border-color: #1f4a30; color: var(--control); background: var(--control-bg); }
+.step.done b { background: var(--control); color: #06210f; }
+.step.bad { border-color: #4a2227; color: var(--attack); background: var(--attack-bg); }
+.step.bad b { background: var(--attack); color: #230c0e; }
+.steps-arrow { color: var(--line); font-size: 1rem; }
+
+/* ---- two sides ----------------------------------------------------------- */
+.sides { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+@media (max-width: 860px) { .sides { grid-template-columns: 1fr; } }
+.side { border-radius: var(--radius); padding: 18px; border: 1px solid var(--line); background: var(--panel); }
+.side.victim { border-color: #22384f; }
+.side.attacker { border-color: #4a2227; background: #1d1517; }
+.side-head {
+  display: flex; align-items: center; gap: 8px; font-size: .72rem; font-weight: 800; letter-spacing: .08em;
+  text-transform: uppercase; margin-bottom: 12px;
+}
+.side.victim .side-head { color: #7fb2ff; }
+.side.attacker .side-head { color: var(--attack); }
+.side-head .dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+
+/* ---- artifact chips ------------------------------------------------------ */
+.chiprail { min-height: 44px; margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.chip {
+  display: inline-flex; align-items: center; gap: 8px; padding: 7px 11px; border-radius: 9px;
+  background: var(--panel2); border: 1px solid var(--line); font-family: ui-monospace, Menlo, monospace; font-size: .82rem;
+}
+.chip-k { color: var(--muted); font-family: inherit; font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; }
+.chip-v { color: var(--ink); }
+.chip.token { border-color: #3a4e66; } .chip.token .chip-v { color: #9cc4ff; }
+.chip.danger { border-color: #5a2a2e; } .chip.danger .chip-v { color: #ff9ca2; }
+.chip.key { border-color: #1f4a30; } .chip.key .chip-v { color: var(--control); }
+.chip.struck .chip-v { text-decoration: line-through; opacity: .5; }
+.chip-land { animation: land .9s ease; }
+@keyframes land {
+  0% { transform: translateY(-8px) scale(.9); opacity: 0; box-shadow: 0 0 0 6px rgba(255,107,107,.25); }
+  100% { transform: none; opacity: 1; box-shadow: none; }
+}
+
+/* ---- big caption --------------------------------------------------------- */
+.caption {
+  display: flex; align-items: center; gap: 12px; margin-top: 20px; padding: 14px 18px;
+  border-radius: var(--radius); font-size: 1.02rem; border: 1px solid var(--line); background: var(--panel);
+  min-height: 56px;
+}
+.caption-icon { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; font-weight: 800; flex: none; }
+.caption.info { border-color: #2c3a4d; } .caption.info .caption-icon { background: var(--panel2); color: var(--accent); }
+.caption.ok { border-color: #1f4a30; background: var(--control-bg); color: #c7f0d6; } .caption.ok .caption-icon { background: var(--control); color: #06210f; }
+.caption.bad { border-color: #4a2227; background: var(--attack-bg); color: #ffd2d5; } .caption.bad .caption-icon { background: var(--attack); color: #230c0e; }
+
+/* ---- demo 3 flow diagram ------------------------------------------------- */
+.flow { width: 100%; height: auto; margin: 4px 0 6px; }
+.flow .node rect { fill: var(--panel2); stroke: var(--line); stroke-width: 1.5; }
+.flow .node.victim rect { stroke: #3a5a7f; } .flow .node.real rect { stroke: #1f4a30; }
+.flow .node.relay rect { stroke: var(--attack); fill: #1d1517; }
+.flow text { fill: var(--ink); font: 600 13px -apple-system, system-ui, sans-serif; }
+.flow .sub { fill: var(--muted); font-size: 11px; font-weight: 400; }
+.flow .wire { stroke: var(--line); stroke-width: 2; fill: none; }
+.flow .packet { opacity: 0; }
+.flow.run-code .packet.code { opacity: 1; animation: flow-rl 2.4s ease forwards; }
+.flow.run-code .node.relay rect { stroke: var(--attack); filter: drop-shadow(0 0 6px rgba(255,107,107,.5)); }
+.flow.blocked .node.relay rect { stroke: var(--attack); }
+.flow .stop { opacity: 0; }
+.flow.blocked .stop { opacity: 1; }
+@keyframes flow-rl { 0% { transform: translateX(0); } 45% { transform: translateX(150px); } 55% { transform: translateX(150px); } 100% { transform: translateX(300px); } }

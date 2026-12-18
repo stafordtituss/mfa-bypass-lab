@@ -9,96 +9,97 @@
 <body>
 <a class="backlink" href="index.html">&larr; all demos</a>
 <h1>3 &middot; Adversary-in-the-middle <span style="color:var(--muted);font-weight:400">&mdash; the real app</span></h1>
-<p class="sub">This is the genuine sign-in, at <code class="k" id="originline"></code>. First register a passkey here. Then open the relay page and watch the difference between a code and a passkey.</p>
+<p class="sub">This is the genuine sign-in, at <b><span id="originline"></span></b>. Register a passkey here first. Then open the relay page and watch the difference between a code and a passkey.</p>
 
 <div class="banner" id="warn" style="border-left-color:var(--attack);display:none"></div>
 
-<div class="grid">
-  <div class="card">
-    <h2>Sign in with a code</h2>
-    <p class="sub" style="font-size:.85rem">user <code class="k">alice</code> &middot; pass <code class="k">correct-horse</code> &middot; code <code class="k">246810</code></p>
-    <button class="primary" id="codelogin">Sign in with password + code</button>
-    <div class="out" id="oc">—</div>
+<div id="steps"></div>
+
+<div class="sides">
+  <div class="side victim">
+    <div class="side-head"><span class="dot"></span> Passkey (phishing-resistant)</div>
+    <p class="sub" style="font-size:.82rem;margin:0 0 10px">Uses this device&rsquo;s authenticator (Touch ID), bound to this origin.</p>
+    <div class="row">
+      <button id="reg">Register a passkey</button>
+      <button class="primary" id="pklogin">Sign in with passkey</button>
+    </div>
+    <div class="chiprail" id="pkrail"><span class="sub" style="font-size:.82rem">No passkey yet.</span></div>
   </div>
-  <div class="card control">
-    <span class="tag control">Passkey</span>
-    <h2>Register and sign in with a passkey</h2>
-    <button id="reg">Register a passkey</button>
-    <button class="primary" id="pklogin">Sign in with passkey</button>
-    <div class="out" id="op">No passkey registered yet.</div>
+  <div class="side">
+    <div class="side-head" style="color:var(--muted)"><span class="dot"></span> Password + code (relayable)</div>
+    <p class="sub" style="font-size:.82rem;margin:0 0 10px">user <code class="k">alice</code> &middot; pass <code class="k">correct-horse</code> &middot; code <code class="k">246810</code></p>
+    <button id="codelogin">Sign in with password + code</button>
+    <div class="chiprail" id="coderail"></div>
   </div>
 </div>
+
+<div class="caption info" id="cap"><span class="caption-icon">→</span><span>Click <b>Register a passkey</b>, then <b>Sign in with passkey</b>. Both work here &mdash; this is the real origin.</span></div>
 
 <div class="card" style="margin-top:20px">
   <h2>Next</h2>
-  <p class="sub" style="margin:0">Open the relay origin: <a id="relaylink" href="#">http://127.0.0.1:__PORT__/demo3-phish.html</a>. It looks like this page but lives on a different origin.</p>
+  <p class="sub" style="margin:0">Open the relay origin: <a id="relaylink" href="#"></a>. Same-looking page, different origin.</p>
 </div>
 
+<script src="lab.js"></script>
 <script>
 document.getElementById('originline').textContent = location.origin;
-const RPID = location.hostname; // "localhost"
+const RPID = location.hostname;
+const steps = makeSteps(document.getElementById('steps'), ['Register passkey','Passkey stored','Sign in with passkey','Signed in (real origin)']);
+const cap = document.getElementById('cap');
 function toB64url(buf){ return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); }
 function fromB64url(s){ s=s.replace(/-/g,'+').replace(/_/g,'/'); const b=atob(s); return Uint8Array.from(b,c=>c.charCodeAt(0)); }
 
 if (!location.hostname.includes('localhost')) {
   const w = document.getElementById('warn'); w.style.display='block';
-  w.textContent = 'Open this page as the real app at http://localhost (you are on ' + location.origin + ').';
+  w.innerHTML = 'Open this as the real app at <b>http://localhost</b> (you are on ' + location.origin + ').';
 }
-
 const port = location.port || '7070';
 const rl = document.getElementById('relaylink');
 rl.textContent = 'http://127.0.0.1:' + port + '/demo3-phish.html';
 rl.href = rl.textContent;
 
-document.getElementById('codelogin').onclick = async () => {
-  const r = await fetch('/api/d3/login', { method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({ user:'alice', pass:'correct-horse', code:'246810' }) });
-  const j = await r.json();
-  document.getElementById('oc').innerHTML = r.ok
-    ? '<span class="ok">Signed in at ' + j.where + '.</span>\nsession = ' + j.token
-    : '<span class="bad">' + j.error + '</span>';
-};
-
 document.getElementById('reg').onclick = async () => {
+  steps.active(0);
   try {
     const cred = await navigator.credentials.create({ publicKey: {
       challenge: crypto.getRandomValues(new Uint8Array(32)),
       rp: { id: RPID, name: 'demo-lab' },
       user: { id: new TextEncoder().encode('alice'), name: 'alice', displayName: 'alice' },
       pubKeyCredParams: [{ type:'public-key', alg:-7 }, { type:'public-key', alg:-257 }],
-      authenticatorSelection: { userVerification: 'discouraged' },
-      timeout: 60000,
+      authenticatorSelection: { userVerification: 'discouraged' }, timeout: 60000,
     }});
     const credId = toB64url(cred.rawId);
     localStorage.setItem('demo3credId', credId);
     await fetch('/api/d3/passkey/register', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ credId }) });
-    document.getElementById('op').innerHTML = '<span class="ok">Passkey registered for ' + RPID + '.</span>\ncredential id = ' + credId.slice(0,24) + '…';
-  } catch (e) {
-    document.getElementById('op').innerHTML = '<span class="bad">' + e.name + ': ' + e.message + '</span>';
-  }
+    steps.done(0); steps.done(1);
+    dropChip(document.getElementById('pkrail'), 'passkey', 'bound to ' + RPID, 'key');
+    setCaption(cap, 'Passkey registered and <b>bound to ' + RPID + '</b>. It will only work on this origin.', 'ok');
+  } catch (e) { steps.fail(0); setCaption(cap, e.name + ': ' + e.message, 'bad'); }
 };
 
 document.getElementById('pklogin').onclick = async () => {
   const credId = localStorage.getItem('demo3credId');
-  if (!credId) { document.getElementById('op').innerHTML = '<span class="bad">Register a passkey first.</span>'; return; }
+  if (!credId) { setCaption(cap, 'Register a passkey first.', 'bad'); return; }
+  steps.active(2);
   try {
     const assertion = await navigator.credentials.get({ publicKey: {
-      challenge: crypto.getRandomValues(new Uint8Array(32)),
-      rpId: RPID,
-      allowCredentials: [{ id: fromB64url(credId), type: 'public-key' }],
-      userVerification: 'discouraged',
-      timeout: 60000,
+      challenge: crypto.getRandomValues(new Uint8Array(32)), rpId: RPID,
+      allowCredentials: [{ id: fromB64url(credId), type: 'public-key' }], userVerification: 'discouraged', timeout: 60000,
     }});
-    const clientDataJSON = toB64url(assertion.response.clientDataJSON);
     const r = await fetch('/api/d3/passkey/verify', { method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ credId: toB64url(assertion.rawId), clientDataJSON }) });
+      body: JSON.stringify({ credId: toB64url(assertion.rawId), clientDataJSON: toB64url(assertion.response.clientDataJSON) }) });
     const j = await r.json();
-    document.getElementById('op').innerHTML = r.ok
-      ? '<span class="ok">Signed in with passkey at ' + j.clientOrigin + '.</span>'
-      : '<span class="bad">' + j.error + '</span>';
-  } catch (e) {
-    document.getElementById('op').innerHTML = '<span class="bad">' + e.name + ': ' + e.message + '</span>';
-  }
+    if (r.ok) { steps.done(2); steps.done(3); setCaption(cap, 'Signed in with the passkey at <b>' + j.clientOrigin + '</b>. On the right origin, it just works.', 'ok'); }
+    else { steps.fail(2); setCaption(cap, j.error, 'bad'); }
+  } catch (e) { steps.fail(2); setCaption(cap, e.name + ': ' + e.message, 'bad'); }
+};
+
+document.getElementById('codelogin').onclick = async () => {
+  const r = await fetch('/api/d3/login', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ user:'alice', pass:'correct-horse', code:'246810' }) });
+  const j = await r.json();
+  if (r.ok) { dropChip(document.getElementById('coderail'), 'session', j.token.slice(0,16) + '…', 'token'); setCaption(cap, 'Signed in with password + code. This works too &mdash; but a code is relayable, as the relay page shows.', 'info'); }
+  else setCaption(cap, j.error, 'bad');
 };
 </script>
 </body>

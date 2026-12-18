@@ -9,7 +9,9 @@
 <body>
 <a class="backlink" href="index.html">&larr; all demos</a>
 <h1>4 &middot; OAuth consent abuse</h1>
-<p class="sub">No login is stolen here. The user signs in for real, with full MFA, and grants a third-party app access. The app's token keeps working afterwards &mdash; including after a password reset, because it was never the password.</p>
+<p class="sub">No login is stolen here. The user signs in for real, with full MFA, and grants a third-party app access. The app&rsquo;s token keeps working afterwards &mdash; including after a password reset, because it was never the password.</p>
+
+<div id="steps"></div>
 
 <div class="toggle" id="tgl">
   <input type="checkbox" id="admin">
@@ -17,34 +19,41 @@
   <span class="pill" id="pill">off</span>
 </div>
 
-<div class="grid">
-  <div class="card attack">
-    <span class="tag attack">The "mail reader" app</span>
-    <h2>1. User grants consent</h2>
-    <p class="sub" style="font-size:.85rem">Requested: <code class="k">mail.read</code> + <code class="k">offline_access</code></p>
-    <button class="danger" id="consent">Open consent &amp; accept (as user)</button>
-    <button id="adminconsent" style="display:none">Approve as admin</button>
-    <div class="out" id="oc">No grant yet.</div>
+<div class="sides">
+  <div class="side victim">
+    <div class="side-head"><span class="dot"></span> alice&rsquo;s account</div>
+    <div class="chiprail" id="pwrail"><span class="chip"><span class="chip-k">password</span><span class="chip-v">correct-horse</span></span></div>
+    <div class="row" style="margin-top:12px">
+      <button class="danger" id="consent">Grant consent (as user)</button>
+      <button id="adminconsent" style="display:none">Approve as admin</button>
+      <button id="resetpw">Reset password</button>
+    </div>
   </div>
-
-  <div class="card">
-    <h2>2. App reads mail, survives a reset</h2>
-    <button id="read" disabled>App reads mailbox (refresh token)</button>
-    <button id="resetpw">Reset alice's password</button>
-    <button class="primary" id="revoke" disabled>Revoke the grant</button>
-    <div class="out" id="om">—</div>
+  <div class="side attacker">
+    <div class="side-head"><span class="dot"></span> &ldquo;Mail reader&rdquo; app</div>
+    <p class="sub" style="font-size:.82rem;margin:0 0 10px">Requested: <code class="k">mail.read</code> + <code class="k">offline_access</code></p>
+    <div class="chiprail" id="trail"><span class="sub" style="font-size:.82rem">No token yet.</span></div>
+    <div class="row" style="margin-top:12px">
+      <button id="read" disabled>Read alice&rsquo;s mailbox</button>
+      <button class="primary" id="revoke" disabled>Revoke the grant</button>
+    </div>
+    <div class="out" id="mail" style="margin-top:12px">&mdash;</div>
   </div>
 </div>
+
+<div class="caption info" id="cap"><span class="caption-icon">→</span><span>On alice&rsquo;s account, click <b>Grant consent</b> to give the app access.</span></div>
 
 <div class="card control" style="margin-top:20px">
   <span class="tag control">What the control does</span>
-  <p class="sub" style="margin:0">Admin-consent-only blocks a user from granting these permissions; the request is routed to an admin instead. And because a password reset does <em>not</em> remove a grant, the access only stops when the grant and its refresh token are revoked. Pair with alerts on new high-privilege consents and regular grant reviews.</p>
+  <p class="sub" style="margin:0">Admin-consent-only blocks a user from granting these permissions; the request is routed to an admin instead. And because a password reset does <em>not</em> remove a grant, access only stops when the grant and its refresh token are revoked. Pair with alerts on new high-privilege consents and regular grant reviews.</p>
 </div>
 
+<script src="lab.js"></script>
 <script>
+const steps = makeSteps(document.getElementById('steps'), ['User grants consent','App holds refresh token','App reads mail','Password reset','Token survives → revoke']);
+const cap = document.getElementById('cap');
 let refreshToken = null, grantId = null;
-const admin = document.getElementById('admin');
-const pill = document.getElementById('pill');
+const admin = document.getElementById('admin'), pill = document.getElementById('pill');
 admin.onchange = () => {
   document.getElementById('tgl').classList.toggle('on', admin.checked);
   pill.textContent = admin.checked ? 'on' : 'off';
@@ -52,37 +61,43 @@ admin.onchange = () => {
 };
 
 async function doConsent(asAdmin) {
+  steps.active(0);
   const r = await fetch('/api/d4/consent', { method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({ adminConsentOnly: admin.checked, asAdmin }) });
   const j = await r.json();
-  const oc = document.getElementById('oc');
-  if (!r.ok) {
-    oc.innerHTML = '<span class="ok">Blocked: ' + j.error + '.</span>\nUser consent is off; an admin must approve.';
-    return;
-  }
+  if (!r.ok) { steps.fail(0, 'Blocked: ' + j.error); setCaption(cap, '<b>Blocked: ' + j.error + '</b>. User consent is off; an admin must approve.', 'ok'); return; }
   refreshToken = j.refreshToken; grantId = j.grantId;
-  oc.innerHTML = '<span class="bad">Consent granted' + (asAdmin ? ' by admin' : '') + '.</span>\nscopes: ' + j.scopes.join(', ') + '\nrefresh token held by the app = ' + j.refreshToken.slice(0,20) + '…';
+  steps.done(0); steps.done(1);
+  dropChip(document.getElementById('trail'), 'refresh token', j.refreshToken.slice(0,16) + '…', 'danger');
   document.getElementById('read').disabled = false;
   document.getElementById('revoke').disabled = false;
+  setCaption(cap, 'Consent granted' + (asAdmin ? ' by admin' : '') + '. The app now holds a <b>refresh token</b> with mail.read + offline_access.', 'bad');
 }
 document.getElementById('consent').onclick = () => doConsent(false);
 document.getElementById('adminconsent').onclick = () => doConsent(true);
 
 document.getElementById('read').onclick = async () => {
+  steps.active(2);
   const r = await fetch('/api/d4/read-mail', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ refreshToken }) });
   const j = await r.json();
-  const om = document.getElementById('om');
-  if (!r.ok) { om.innerHTML = '<span class="ok">Access stopped: ' + j.error + '.</span>'; return; }
-  om.innerHTML = '<span class="bad">App read alice\'s mailbox' + (j.afterPasswordReset ? ' — after the password reset' : '') + ':</span>\n' +
-    j.mailbox.map(m => '• ' + m.subject + '  (' + m.from + ')').join('\n');
+  const mail = document.getElementById('mail');
+  if (!r.ok) { steps.done(4, 'Access stopped'); mail.innerHTML = '<span class="ok">Access stopped: ' + j.error + '.</span>'; setCaption(cap, 'The app can no longer read mail: <b>' + j.error + '</b>. Revoking the grant is what finally cut it off.', 'ok'); return; }
+  if (j.afterPasswordReset) steps.done(3);
+  steps.done(2);
+  mail.innerHTML = j.mailbox.map(m => '• ' + m.subject + '  (' + m.from + ')').join('\n');
+  setCaption(cap, 'The app read alice&rsquo;s mailbox' + (j.afterPasswordReset ? ' &mdash; <b>after the password reset</b>. The token was never the password.' : '.'), 'bad');
 };
 document.getElementById('resetpw').onclick = async () => {
   await fetch('/api/d4/reset-password', { method:'POST' });
-  document.getElementById('om').innerHTML = 'Password reset. Now have the app read mail again →';
+  steps.active(3);
+  document.getElementById('pwrail').innerHTML = '<span class="chip struck"><span class="chip-k">old password</span><span class="chip-v">correct-horse</span></span><span class="chip"><span class="chip-k">new password</span><span class="chip-v">••••••••</span></span>';
+  setCaption(cap, 'Password reset. Now click <b>Read alice&rsquo;s mailbox</b> again &mdash; does the app still get in?', 'info');
 };
 document.getElementById('revoke').onclick = async () => {
   await fetch('/api/d4/revoke', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ grantId }) });
-  document.getElementById('om').innerHTML = '<span class="ok">Grant revoked.</span> Have the app try to read mail again →';
+  steps.active(4);
+  document.getElementById('trail').innerHTML = '<span class="chip struck"><span class="chip-k">refresh token</span><span class="chip-v">revoked</span></span>';
+  setCaption(cap, 'Grant revoked. Click <b>Read alice&rsquo;s mailbox</b> once more to confirm access is gone.', 'info');
 };
 </script>
 </body>

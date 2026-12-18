@@ -9,7 +9,9 @@
 <body>
 <a class="backlink" href="index.html">&larr; all demos</a>
 <h1>2 &middot; MFA fatigue / push bombing</h1>
-<p class="sub">The attacker already has the password. They log in over and over, so the phone fills with approval prompts. Sooner or later someone taps Approve to make it stop.</p>
+<p class="sub">The attacker already has the password. They log in over and over, so the phone fills with approval prompts &mdash; until someone taps Approve to make it stop, or because a &ldquo;helpdesk&rdquo; caller told them to.</p>
+
+<div id="steps"></div>
 
 <div class="toggle" id="tgl">
   <input type="checkbox" id="nm">
@@ -17,53 +19,70 @@
   <span class="pill" id="pill">off</span>
 </div>
 
-<div class="grid">
-  <div class="card attack">
-    <span class="tag attack">Attacker</span>
-    <h2>Flood login attempts</h2>
-    <button class="danger" id="flood">Send 5 push prompts</button>
-    <button id="one">Send one</button>
-    <button id="reset">Clear</button>
-    <div class="out" id="oa">No attempts yet.</div>
-    <div id="loginnum" class="out" style="display:none"></div>
+<div class="sides">
+  <div class="side attacker">
+    <div class="side-head"><span class="dot"></span> Attacker &middot; login screen</div>
+    <p class="sub" style="font-size:.82rem;margin:0 0 10px">They have alice&rsquo;s password, so each attempt raises a prompt on her phone.</p>
+    <div class="row">
+      <button class="danger" id="flood">Log in 5 times</button>
+      <button id="one">Once</button>
+      <button id="reset">Clear</button>
+    </div>
+    <div class="chiprail" id="numrail"></div>
+    <div class="sub" id="burst" style="font-size:.82rem;margin-top:8px"></div>
   </div>
 
-  <div class="card">
-    <span class="tag control">Victim's phone</span>
-    <h2>Approval prompts</h2>
+  <div class="side victim">
+    <div class="side-head"><span class="dot"></span> Victim &middot; phone</div>
     <div class="phone" id="phone"><span class="sub" style="font-size:.85rem">Quiet.</span></div>
   </div>
 </div>
 
+<div class="caption info" id="cap"><span class="caption-icon">→</span><span>On the attacker side, click <b>Log in 5 times</b> to flood the phone.</span></div>
+
 <div class="card control" style="margin-top:20px">
   <span class="tag control">What the control does</span>
-  <p class="sub" style="margin:0">With number matching on, each prompt shows a 2-digit number that only appears on the attacker's login screen. A blind tap no longer approves &mdash; the victim must type a number they were never shown. Pair it with burst rate-limiting (the counter above flags a flood) and a "this wasn't me" report that locks the sign-in.</p>
+  <p class="sub" style="margin:0">With number matching on, each prompt shows a two-digit number that only appears on the attacker&rsquo;s login screen. A blind tap no longer approves &mdash; the victim must type a number they were never shown. Pair it with burst rate-limiting (the counter flags a flood) and a &ldquo;this wasn&rsquo;t me&rdquo; report that locks the sign-in.</p>
 </div>
 
+<script src="lab.js"></script>
 <script>
-const nm = document.getElementById('nm');
-const pill = document.getElementById('pill');
-nm.onchange = () => { document.getElementById('tgl').classList.toggle('on', nm.checked); pill.textContent = nm.checked ? 'on' : 'off'; };
+const steps = makeSteps(document.getElementById('steps'), ['Attacker has password','Login attempts','Phone floods','Victim responds','Control check']);
+const cap = document.getElementById('cap');
+const nm = document.getElementById('nm'), pill = document.getElementById('pill');
+let lastNum = null;
+
+nm.onchange = () => {
+  document.getElementById('tgl').classList.toggle('on', nm.checked);
+  pill.textContent = nm.checked ? 'on' : 'off';
+  clearAll();
+};
+
+async function clearAll() {
+  await fetch('/api/d2/reset', { method:'POST' });
+  steps.reset();
+  document.getElementById('numrail').innerHTML = '';
+  document.getElementById('burst').textContent = '';
+  setCaption(cap, 'On the attacker side, click <b>Log in 5 times</b> to flood the phone.', 'info');
+  render();
+}
+document.getElementById('reset').onclick = clearAll;
 
 async function push() {
+  steps.done(0); steps.active(1);
   const r = await fetch('/api/d2/push', { method:'POST', headers:{'Content-Type':'application/json'}, body:'{}' });
   const j = await r.json();
-  document.getElementById('oa').innerHTML = 'Login attempts raising prompts.' + (j.burst >= 5 ? '\n<span class="bad">Burst alert: ' + j.burst + ' prompts in 60s.</span>' : '');
-  if (nm.checked) {
-    const ln = document.getElementById('loginnum');
-    ln.style.display = 'block';
-    ln.innerHTML = 'Attacker\'s login screen shows the number to enter: <span class="n" style="color:var(--attack);font-weight:800;font-size:1.3rem">' + j.num + '</span>';
-  }
+  lastNum = j.num;
+  steps.done(1); steps.active(2);
+  if (nm.checked) dropChip(document.getElementById('numrail'), 'enter this number', String(j.num), 'danger');
+  const burst = document.getElementById('burst');
+  burst.innerHTML = j.burst >= 5 ? '<span class="bad">⚠ Burst alert: ' + j.burst + ' prompts in 60s.</span>' : (j.burst + ' prompt(s) in the last minute.');
+  steps.done(2); steps.active(3);
+  setCaption(cap, 'The phone is filling with approval prompts.' + (nm.checked ? ' Each wants the number shown on the attacker\'s screen.' : ' A single careless tap signs the attacker in.'), nm.checked ? 'info' : 'bad');
   render();
 }
 document.getElementById('one').onclick = push;
 document.getElementById('flood').onclick = async () => { for (let i=0;i<5;i++) await push(); };
-document.getElementById('reset').onclick = async () => {
-  await fetch('/api/d2/reset', { method:'POST' });
-  document.getElementById('loginnum').style.display = 'none';
-  document.getElementById('oa').textContent = 'Cleared.';
-  render();
-};
 
 async function render() {
   const r = await fetch('/api/d2/prompts');
@@ -76,7 +95,7 @@ async function render() {
     const el = document.createElement('div');
     el.className = 'push';
     el.innerHTML = '<span>Approve sign-in?</span>' +
-      (nm.checked ? '<label style="margin:0">enter number</label><input style="width:70px" id="t'+p.id+'">' : '') +
+      (nm.checked ? '<label style="margin:0">number</label><input style="width:68px" id="t'+p.id+'" inputmode="numeric">' : '') +
       '<button class="primary" data-ap="'+p.id+'">Approve</button>' +
       '<button data-dn="'+p.id+'">Deny</button>';
     phone.appendChild(el);
@@ -90,9 +109,9 @@ async function respond(id, action) {
   const r = await fetch('/api/d2/respond', { method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({ id, action, numberMatching: nm.checked, typed }) });
   const j = await r.json();
-  if (action === 'deny') { document.getElementById('oa').innerHTML = '<span class="ok">Denied.</span>'; }
-  else if (j.signedIn) { document.getElementById('oa').innerHTML = '<span class="bad">Approved &mdash; attacker is now signed in.</span>'; }
-  else if (j.reason === 'number_mismatch') { document.getElementById('oa').innerHTML = '<span class="ok">Wrong number &mdash; approval rejected.</span> A blind tap can\'t work; the number lives on the attacker\'s screen.'; return; }
+  if (action === 'deny') { steps.done(3, 'Denied'); steps.done(4, 'No sign-in'); setCaption(cap, 'Denied. No sign-in.', 'ok'); }
+  else if (j.signedIn) { steps.fail(3, 'Tapped Approve'); steps.fail(4, 'Attacker signed in'); setCaption(cap, 'Approved &mdash; the attacker is now <b>signed in</b>. One tap was all it took.', 'bad'); }
+  else if (j.reason === 'number_mismatch') { steps.done(3, 'Blind tap'); steps.done(4, 'Approval rejected'); setCaption(cap, 'Wrong number &mdash; <b>approval rejected</b>. A blind tap can\'t work; the number lives on the attacker\'s screen, not the phone.', 'ok'); return; }
   render();
 }
 render();
